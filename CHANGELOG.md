@@ -18,6 +18,9 @@ Valid subsections within a version are:
 
 Things to be included in the next release go here.
 
+feat: Add simple API that automatically identifies available waveforms (analog, digital, or math) and downloads the waveform data using binary transfer.
+feat: Bump pyvisa dependency version to 1.16 to add progress bar support.
+
 ---
 
 ## v3.8.0 (2026-11-18)
