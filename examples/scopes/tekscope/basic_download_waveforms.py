@@ -9,5 +9,5 @@ with DeviceManager(verbose=False) as dm:
     scope.device_clear()
 
     # Perform waveform download and print the waveform data to the console
-    waveform = scope.download_waveforms()
+    waveform = scope.download_waveforms(decompose_dch=False)
     print(waveform)

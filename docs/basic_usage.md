@@ -171,18 +171,39 @@ analysis. Pandas and matplotlib are not required for the `tm_devices` package.
 import pandas as pd
 from matplotlib import pyplot as plt
 
+# Convert the Waveforms object to a pandas DataFrame for easier manipulation and analysis
 # All channels share the same time base, so use the first source's time indices
 first_source = next(iter(waveform.data))
 df = pd.DataFrame(waveform.data)
 df.insert(0, "time", waveform.time_indices[first_source])
 
-# Plot the waveforms
-for channel in df.columns.drop("time"):
-    plt.plot(df["time"], df[channel], label=channel)
-plt.xlabel("Time")
-plt.ylabel("Amplitude")
-plt.title("Waveforms")
-plt.legend()
+CHANNEL_COLORS = {
+    "CH1": "yellow",
+    "CH2": "cyan",
+    "CH3": "red",
+    "CH4": "green",
+    "CH5": "orange",
+    "CH6": "blue",
+}
+
+
+def get_channel_color(channel: str) -> str | None:
+    """Return the plot color for a channel, or None to use the default color cycle."""
+    if channel.upper().startswith("MATH"):
+        return "orange"
+    return CHANNEL_COLORS.get(channel.upper())
+
+
+# Plot each waveform in its own subplot
+channels = df.columns.drop("time")
+fig, axes = plt.subplots(len(channels), 1, sharex=True, squeeze=False)
+for ax, channel in zip(axes[:, 0], channels):
+    ax.plot(df["time"], df[channel], color=get_channel_color(channel))
+    ax.set_ylabel(channel)
+    ax.autoscale()
+axes[-1, 0].set_xlabel("Time")
+fig.suptitle("Waveforms")
+fig.tight_layout()
 plt.show()
 ```
 
