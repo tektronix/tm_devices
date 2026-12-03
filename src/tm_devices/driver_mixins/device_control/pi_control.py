@@ -22,6 +22,7 @@ import pyvisa as visa
 from packaging.version import Version
 from pyvisa import constants as visa_constants
 from pyvisa import util, VisaIOError
+from pyvisa.resources.messagebased import SupportsUpdate
 
 from tm_devices.driver_mixins.device_control._abstract_device_visa_write_query_control import (
     _AbstractDeviceVISAWriteQueryControl,  # pyright: ignore[reportPrivateUsage]
@@ -382,7 +383,6 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
     def query_binary(  # noqa: PLR0913,PLR0917
         self,
         query: str,
-        verbose: bool = True,
         datatype: util.BINARY_DATATYPES = "f",
         is_big_endian: bool = False,
         container: type[T] | Callable[[Iterable[Any]], T] = list,
@@ -391,12 +391,12 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
         expect_termination: bool = True,
         data_points: int = 0,
         chunk_size: int | None = None,
+        monitoring_interface: SupportsUpdate | None = None,
     ) -> T:
         """Send a query to the device and return the binary values.
 
         Args:
             query: The query to send to the device.
-            verbose: Set this to False in order to disable printouts.
             datatype: Format string for a single element. See struct module. 'h' by default.
             is_big_endian: Are the data in big or little endian order. Defaults to False.
             container: Container type to use for the output data. Possible values are: list,
@@ -412,6 +412,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
                  number of bytes based on the datatype. Defaults to 0.
             chunk_size: Size of the chunks to read from the device. Using larger chunks may
                 be faster for large amount of data.
+            monitoring_interface: An optional interface to monitor the progress of the query.
 
         Returns:
             The results of the query.
@@ -421,7 +422,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
             SystemError: An empty string was returned from the device.
         """
         _logger.log(
-            logging.INFO if self._verbose and verbose else logging.DEBUG,
+            logging.INFO if self._verbose else logging.DEBUG,
             "(%s) Query Binary Values >>  %r",
             self.name_and_alias,
             query,
@@ -438,25 +439,25 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
                 expect_termination=expect_termination,
                 data_points=data_points,
                 chunk_size=chunk_size,
+                monitoring_interface=monitoring_interface,
             )
         except (visa.VisaIOError, socket.error) as error:
-            pi_cmd_repr = f" for {query!r} " if verbose else " "
             msg = (
-                f"The binary query of {self.name_and_alias}{pi_cmd_repr}"
+                f"The binary query of {self.name_and_alias} for {query!r} "
                 f"failed with the following message: {error!r}"
             )
             _logger.error(msg)  # noqa: TRY400
             raise visa.Error(msg) from error
 
         _logger.log(
-            logging.INFO if self._verbose and verbose else logging.DEBUG,
+            logging.INFO if self._verbose else logging.DEBUG,
             "Response from %r >>  %r",
             query,
             response,
         )
 
         if not response:
-            pi_cmd_repr = f" for the following binary query: {query!r}" if verbose else ""
+            pi_cmd_repr = f" for the following binary query: {query!r}"
             msg = f"An empty string was returned from {self.name_and_alias}{pi_cmd_repr}"
             _logger.error(msg)
             raise SystemError(msg)

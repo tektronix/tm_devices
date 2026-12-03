@@ -134,6 +134,63 @@ Perform a curve query and save the results to a csv file.
 --8<-- "examples/scopes/tekscope/basic_curve_query.py"
 ```
 
+## Quickly download waveforms from a scope
+
+Downloads all visible waveform data from the scope into a single data structure. This
+is useful for saving the waveform data to a file or for further processing in Python.
+
+- Uses binary data transfer (faster than ASCII data transfer).
+- Supports analog and digital channels on the scope.
+- Supports math channels on the scope.
+- Progress bar shows the overall progress of the waveform download.
+
+download_waveforms() returns a Waveforms object containing the downloaded samples and
+metadata. The Waveform object consists of 4 dictionary attributes as shown below. Its
+dictionaries are keyed by waveform source (for example, "CH1", "MATH1", etc.): data
+holds sample values, time_indices holds the corresponding time values, and units and
+time_units describe their units. Each source’s time values align sample-by-sample
+with its data.
+
+```mermaid
+flowchart LR
+    W["Waveforms"] --> D["data"]
+    W --> T["time_indices"]
+    W --> U["units"]
+    W --> TU["time_units"]
+
+    D --> DV["CH1: [1.2, 1.4, 1.1]<br>MATH1: [0.5, 0.4, 0.6]"]
+    T --> TV["CH1: [0.0, 0.1, 0.2]<br>MATH1: [0.0, 0.1, 0.2]"]
+    U --> UV["CH1: V<br>MATH1: V"]
+    TU --> TUV["CH1: s<br>MATH1: s"]
+```
+
+A Waveform object can be converted to a pandas DataFrame for easier manipulation and
+analysis. Pandas and matplotlib are not required for the `tm_devices` package.
+
+```python
+import pandas as pd
+from matplotlib import pyplot as plt
+
+# All channels share the same time base, so use the first source's time indices
+first_source = next(iter(waveform.data))
+df = pd.DataFrame(waveform.data)
+df.insert(0, "time", waveform.time_indices[first_source])
+
+# Plot the waveforms
+for channel in df.columns.drop("time"):
+    plt.plot(df["time"], df[channel], label=channel)
+plt.xlabel("Time")
+plt.ylabel("Amplitude")
+plt.title("Waveforms")
+plt.legend()
+plt.show()
+```
+
+```python
+# fmt: off
+--8<-- "examples/scopes/tekscope/basic_download_waveforms.py"
+```
+
 ## Saving / recalling a waveform and session
 
 We can save a waveform on our scope to an external file. This is useful for
