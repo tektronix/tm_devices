@@ -58,6 +58,8 @@ linter
 linters
 linting
 mailto
+math
+matplotlib
 md
 mixin
 mixins
