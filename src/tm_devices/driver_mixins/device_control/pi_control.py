@@ -380,9 +380,10 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
 
         return response
 
-    def query_binary(  # noqa: PLR0913,PLR0917
+    def query_binary(  # noqa: PLR0913, PLR0917 # pylint: disable=too-many-locals
         self,
         query: str,
+        verbose: bool = True,
         datatype: util.BINARY_DATATYPES = "f",
         is_big_endian: bool = False,
         container: type[T] | Callable[[Iterable[Any]], T] = list,
@@ -397,6 +398,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
 
         Args:
             query: The query to send to the device.
+            verbose: Set this to False in order to disable printouts.
             datatype: Format string for a single element. See struct module. 'h' by default.
             is_big_endian: Are the data in big or little endian order. Defaults to False.
             container: Container type to use for the output data. Possible values are: list,
@@ -422,7 +424,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
             SystemError: An empty string was returned from the device.
         """
         _logger.log(
-            logging.INFO if self._verbose else logging.DEBUG,
+            logging.INFO if self._verbose and verbose else logging.DEBUG,
             "(%s) Query Binary Values >>  %r",
             self.name_and_alias,
             query,
@@ -442,22 +444,23 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
                 monitoring_interface=monitoring_interface,
             )
         except (visa.VisaIOError, socket.error) as error:
+            pi_cmd_repr = f" for {query!r} " if verbose else " "
             msg = (
-                f"The binary query of {self.name_and_alias} for {query!r} "
+                f"The binary query of {self.name_and_alias}{pi_cmd_repr}"
                 f"failed with the following message: {error!r}"
             )
             _logger.error(msg)  # noqa: TRY400
             raise visa.Error(msg) from error
 
         _logger.log(
-            logging.INFO if self._verbose else logging.DEBUG,
+            logging.INFO if self._verbose and verbose else logging.DEBUG,
             "Response from %r >>  %r",
             query,
             response,
         )
 
         if not response:
-            pi_cmd_repr = f" for the following binary query: {query!r}"
+            pi_cmd_repr = f" for the following binary query: {query!r}" if verbose else ""
             msg = f"An empty string was returned from {self.name_and_alias}{pi_cmd_repr}"
             _logger.error(msg)
             raise SystemError(msg)
