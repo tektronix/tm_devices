@@ -17,7 +17,7 @@ from packaging.version import Version
 
 from conftest import UNIT_TEST_TIMEOUT
 from tm_devices import DeviceManager, register_additional_usbtmc_mapping
-from tm_devices.drivers import MSO2, MSO2KB, MSO5, MSO5B, MSO6, MSO70KDX, TekScopePC, TSOVu
+from tm_devices.drivers import MSO2, MSO2KB, MSO4B, MSO5, MSO5B, MSO6, MSO70KDX, TekScopePC, TSOVu
 from tm_devices.drivers.scopes.tekscope.tekscope import (
     AbstractTekScope,
     ExtendedSourceDeviceConstants,
@@ -25,7 +25,7 @@ from tm_devices.drivers.scopes.tekscope.tekscope import (
     TekProbeData,
     TekScopeChannel,
 )
-from tm_devices.helpers.constants_and_dataclasses import TEKTRONIX_USBTMC_VENDOR_ID
+from tm_devices.helpers.constants_and_dataclasses import TEKTRONIX_USBTMC_VENDOR_ID, Waveforms
 from tm_devices.helpers.enums import SignalGeneratorFunctionsIAFG
 
 if TYPE_CHECKING:
@@ -39,6 +39,56 @@ class TmDevicesUnitTestOnlyCustomMSO5(MSO5):
     def custom_mso5_method(self, value: str) -> str:
         """Run a custom method."""
         return f"This is a custom method for the {self.model} device. {value=}"
+
+
+def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:
+    """Test the download_waveforms functionality of the TekScope driver.
+
+    Args:
+        device_manager: The DeviceManager object.
+    """
+    scope: MSO4B = device_manager.add_scope("MSO44B-200201", alias="mso4b", connection_type="USB")
+    scope.write("HORIZONTAL:RECORDLENGTH 1000")
+
+    # Test download of 4 analog channels
+    scope.write("DATA:SOURCE:AVAIL CH1,CH2,CH3,CH4")
+    scope.write("DATA:ENC RIBinary")
+    scope.write("CURV #42000" + "\x00\x00" * 1000)
+    waveform = scope.download_waveforms()
+    assert isinstance(waveform, Waveforms)
+    assert len(waveform.data) == 4
+    assert len(waveform.data["CH1"]) == 1000
+
+    # Test download of 1 math channel
+    scope.write("DATA:SOURCE:AVAIL MATH1")
+    scope.write("DATA:ENC FPBinary")
+    scope.write("CURV #44000" + "\x00\x00\x00\x00" * 1000)
+    waveform = scope.download_waveforms()
+    assert isinstance(waveform, Waveforms)
+    assert len(waveform.data) == 1
+    assert len(waveform.data["MATH1"]) == 1000
+
+    # Test download of 1 digital channel without decomposition
+    scope.write("DATA:SOURCE:AVAIL DCH1_DALL")
+    scope.write("DATA:ENC RIBinary")
+    scope.write("CURV #42000" + "\x00\x00" * 1000)
+    waveform = scope.download_waveforms(decompose_dch=False)
+    assert isinstance(waveform, Waveforms)
+    assert len(waveform.data) == 1
+    assert len(waveform.data["DCH1"]) == 1000
+
+    # Test download of 1 digital channel with decomposition
+    scope.write("DATA:SOURCE:AVAIL DCH1_D0,DCH1_D1,DCH1_D2,DCH1_D3,DCH1_D4,DCH1_D5,DCH1_D6,DCH1_D7")
+    scope.write("DATA:ENC RIBinary")
+    scope.write("CURV #42000" + "\x00\x00" * 1000)
+    waveform = scope.download_waveforms(decompose_dch=True)
+    assert isinstance(waveform, Waveforms)
+    assert len(waveform.data) == 8
+    assert len(waveform.data["DCH1_D0"]) == 1000
+
+    # Assert no errors after completing testing
+    scope.expect_esr(0, ('0,"No events to report - queue empty"',))
+    assert scope.get_errors() == (0, ('0,"No events to report - queue empty"',))
 
 
 def test_tekscope(device_manager: DeviceManager) -> None:  # noqa: PLR0915
