@@ -274,7 +274,7 @@ class DMConfigParser:
                 }
             )
         else:
-            retval = yaml.dump(
+            retval = yaml.dump(  # pyright: ignore[reportUnknownMemberType]
                 {
                     "options": self.options.to_dict(ignore_none=True),
                     "devices": [dev.to_dict(ignore_none=True) for dev in self.devices.values()],
