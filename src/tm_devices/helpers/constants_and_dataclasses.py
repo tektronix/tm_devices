@@ -1,6 +1,6 @@
 """Module containing constants and dataclasses for the `tm_devices` package."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import (
@@ -10,6 +10,7 @@ from typing import (
     Final,
     Literal,
     Optional,
+    TYPE_CHECKING,
 )
 
 from dc_schema import SchemaAnnotation  # pyright: ignore[reportMissingTypeStubs]
@@ -28,49 +29,60 @@ from tm_devices.helpers.enums import (
 from tm_devices.helpers.logging import LoggingLevels
 from tm_devices.helpers.standalone_helpers import validate_address
 
+if TYPE_CHECKING:
+    from tm_data_types import (  # pyright: ignore[reportMissingTypeStubs]
+        AnalogWaveform,
+        DigitalWaveform,
+    )
+
 
 @dataclass
 class Waveforms:
-    """Container for downloaded waveform samples and their metadata.
+    """Container for waveforms downloaded from a device.
 
-    Each field is a dictionary keyed by waveform source name, such as ``"CH1"``.
-    For each source, ``data`` contains the sample values and ``time_indices``
-    contains the corresponding time values. ``units`` gives the sample-value
-    unit, while ``time_units`` gives the unit for the time values.
+    Waveforms are stored as [`tm_data_types`](https://github.com/tektronix/tm_data_types)
+    objects keyed by source name, such as ``"CH1"``, ``"MATH1"``, or ``"DCH1"``. Analog and
+    math sources are stored as ``AnalogWaveform`` objects, and digital sources are stored as
+    ``DigitalWaveform`` objects containing all bits of the digital channel.
 
     Attributes:
-        time_indices: Time values for each source, aligned sample-by-sample with
-            the source's data.
-        time_units: Time unit for each source's time values.
-        data: Sample values for each source.
-        units: Sample-value unit for each source.
+        waveforms: The downloaded waveforms, keyed by source name.
     """
 
-    time_indices: dict[str, Sequence[float]] = field(default_factory=dict[str, Sequence[float]])
-    time_units: dict[str, str] = field(default_factory=dict[str, str])
-    data: dict[str, Sequence[float]] = field(default_factory=dict[str, Sequence[float]])
-    units: dict[str, str] = field(default_factory=dict[str, str])
+    waveforms: "dict[str, AnalogWaveform | DigitalWaveform]" = field(
+        default_factory=dict[str, "AnalogWaveform | DigitalWaveform"]
+    )
 
     def __str__(self) -> str:
         """Summarize waveforms without printing every sample."""
+        import numpy as np  # noqa: PLC0415
+
+        from tm_data_types import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+            DigitalWaveform,
+        )
+
         preview_size = 5
 
-        def preview(values: Sequence[float]) -> str:
-            shown = list(values[:preview_size])
-            remaining = len(values) - len(shown)
+        def preview(values: Any) -> str:
+            array = np.asarray(values)
+            shown: list[Any] = array[:preview_size].tolist()
+            remaining = len(array) - len(shown)
             suffix = f" ... ({remaining} more)" if remaining else ""
             return f"{shown!r}{suffix}"
 
         lines = ["Waveforms:"]
-        for source, samples in self.data.items():
-            times = self.time_indices.get(source, [])
+        for source, waveform in self.waveforms.items():
             lines.append(
-                f"  {source}: {len(samples)} samples "
-                f"(unit={self.units.get(source, '')!r}, "
-                f"time_unit={self.time_units.get(source, '')!r})"
+                f"  {source}: {type(waveform).__name__}, {waveform.record_length} samples "
+                f"(unit={waveform.y_axis_units!r}, time_unit={waveform.x_axis_units!r})"
             )
-            lines.append(f"    time: {preview(times)}")
-            lines.append(f"    data: {preview(samples)}")
+            lines.append(f"    time: {preview(waveform.normalized_horizontal_values)}")
+            values = (
+                waveform.y_axis_byte_values
+                if isinstance(waveform, DigitalWaveform)
+                else waveform.normalized_vertical_values
+            )
+            lines.append(f"    data: {preview(values)}")
 
         return "\n".join(lines)
 

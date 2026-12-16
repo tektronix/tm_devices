@@ -1,7 +1,8 @@
-from collections.abc import Callable, Iterable, Sequence
 from enum import Enum, unique
 from functools import reduce
 from typing import cast, NamedTuple, TYPE_CHECKING
+
+import numpy as np
 
 from pyvisa.util import BINARY_DATATYPES
 from tqdm import tqdm
@@ -9,7 +10,13 @@ from tqdm import tqdm
 from tm_devices.driver_mixins.device_control import PIControl
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterable
+
     from pyvisa.resources.messagebased import SupportsUpdate
+    from tm_data_types import (  # pyright: ignore[reportMissingTypeStubs]
+        AnalogWaveform,
+        DigitalWaveform,
+    )
 
 
 UNLOCK_DELAY = 0.01
@@ -57,24 +64,20 @@ def _has_data_available(instr: PIControl, source: str) -> bool:
     return display_on
 
 
-def _get_time_index(instr: PIControl) -> tuple[list[float], str]:
-    """Get the horizontal time index of the instrument."""
+def _apply_horizontal_scale(instr: PIControl, waveform: "AnalogWaveform | DigitalWaveform") -> None:
+    """Apply the horizontal scale of the most recent curve query to the waveform."""
     # This function will generate a VISA timeout if there is no waveform data
     # available and the channel is enabled.
-    xincr = instr.query("WFMOUTPRE:XINCR?").strip()
+    xincr = float(instr.query("WFMOUTPRE:XINCR?").strip())
+    pt_off = float(instr.query("WFMOUTPRE:PT_OFF?").strip())
+    xzero = float(instr.query("WFMOUTPRE:XZERO?").strip())
+    xunit = instr.query("WFMOUTPRE:XUNIT?").strip().strip('"')
 
-    # collect more horizontal data
-    pt_off = instr.query("WFMOUTPRE:PT_OFF?").strip()
-    xzero = instr.query("WFMOUTPRE:XZERO?").strip()
-    xunit = instr.query("WFMOUTPRE:XUNIT?").strip()
-    record_length = instr.query("HORIZONTAL:RECORDLENGTH?").strip()
-
-    # calculate horizontal scale
-    slope = float(xincr)
-    offset = float(pt_off) * -slope + float(xzero)
-    unit = xunit.strip('"')
-    result = [slope * i + offset for i in range(int(record_length))]
-    return result, unit
+    # tm_data_types computes time as (index - trigger_index) * x_axis_spacing, while the
+    # instrument computes time as (index - PT_OFF) * XINCR + XZERO.
+    waveform.x_axis_spacing = xincr
+    waveform.trigger_index = pt_off - xzero / xincr if xincr else pt_off
+    waveform.x_axis_units = xunit
 
 
 def _make_jobs(instr: PIControl, sources: list[str]) -> dict[str, JobParameters]:
@@ -124,47 +127,13 @@ def _setup_curve_query(instr: PIControl, source: str, parameters: dict[str, JobP
     instr.write(f"DATA:STOP {rec_len}")
 
 
-def _post_process_analog(
-    instr: PIControl,
-    source: str,
-    source_data: list[int | float],
-) -> tuple[str, list[float]]:
-    """Post processes analog channel data."""
-    # Normal analog channels must have the vertical scale and offset applied
-    offset = float(instr.query("WFMOUTPRE:YZERO?"))
-    scale = float(instr.query("WFMOUTPRE:YMULT?"))
-    source_data = [scale * i + offset for i in source_data]
-
-    return source, source_data
-
-
-def _post_process_digital_bits(
-    sources: list[str], source: str, source_data: list[int], bit: int
-) -> tuple[str, list[int]]:
-    """Post processes digital channel data as separate bits."""
-    # if the bit channel is available, decompose the data
-    if (bit_channel := f"{source.split('_', maxsplit=1)[0]}_D{bit}") in sources:
-        bit_data = [(i >> (2 * bit)) & 1 for i in source_data]
-        return bit_channel, bit_data
-    return "", []
-
-
-def _post_process_digital_byte(source: str, source_data: list[int]) -> tuple[str, list[int]]:
-    """Post processes digital channel data as a byte."""
-    digital: list[int] = []
-    for i in source_data:
-        a: int = (
-            (i & 0x4000) >> 7
-            | (i & 0x1000) >> 6
-            | (i & 0x400) >> 5
-            | (i & 0x100) >> 4
-            | (i & 0x40) >> 3
-            | (i & 0x10) >> 2
-            | (i & 0x4) >> 1
-            | i & 0x1
-        )
-        digital.append(a)
-    return source.split("_", maxsplit=1)[0], digital
+def _digital_to_byte(source_data: list[int]) -> "np.ndarray":
+    """Pack the even bits of the 16-bit DCH words into one byte per sample (D0 is the LSB)."""
+    raw = np.asarray(source_data, dtype=np.int16).view(np.uint16)
+    packed = np.zeros(raw.shape, dtype=np.uint8)
+    for bit in range(8):
+        packed |= (((raw >> (2 * bit)) & 1) << bit).astype(np.uint8)
+    return packed
 
 
 def list_sources(instr: PIControl) -> list[str]:
@@ -194,9 +163,18 @@ def get_data(
     instr: PIControl,
     sources: list[str],
     use_pbar: bool,
-    decompose_dch: bool,
-) -> Iterable[tuple[str, Sequence[float | int], str, Sequence[float], str]]:
-    """Returns an iterator that yields the source data from the oscilloscope."""
+) -> "Iterable[tuple[str, AnalogWaveform | DigitalWaveform]]":
+    """Returns an iterator that yields the source name and waveform from the oscilloscope.
+
+    Analog and math sources are yielded as ``AnalogWaveform`` objects. Digital sources are
+    yielded as a single ``DigitalWaveform`` per DCH channel containing all eight bits.
+    """
+    from tm_data_types import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+        AnalogWaveform,
+        DigitalWaveform,
+        RawSample,
+    )
+
     jobs = _make_jobs(instr, sources)
 
     # remember the state of the acquisition system and then stop acquiring waveforms
@@ -232,30 +210,29 @@ def get_data(
                     monitoring_interface=cast("SupportsUpdate", cast("object", progress_bar)),
                 ),
             )
-            vert_unit = instr.query("WFMOUTPRE:YUNIT?".strip()).strip().strip('"')
 
-            # Post process the waveform data
+            waveform: AnalogWaveform | DigitalWaveform
             if job.wave_type is WaveType.DIGITAL:
-                # Digital channel to be decomposed into separate bits
-                source_data_int = cast("list[int]", source_data)
-                if decompose_dch:
-                    for bit in range(8):
-                        result = _post_process_digital_bits(sources, source, source_data_int, bit)
-                        if result:
-                            yield result[0], result[1], vert_unit, *_get_time_index(instr)
-
-                # Digital channel to be converted into an 8-bit word
-                else:
-                    result = _post_process_digital_byte(
-                        source,
-                        source_data_int,
-                    )
-                    yield result[0], result[1], vert_unit, *_get_time_index(instr)
+                waveform = DigitalWaveform()
+                waveform.y_axis_byte_values = RawSample(
+                    _digital_to_byte(cast("list[int]", source_data))
+                )
+                name = source.split("_", maxsplit=1)[0]
             elif job.wave_type is WaveType.ANALOG:
-                result = _post_process_analog(instr, source, source_data)
-                yield result[0], result[1], vert_unit, *_get_time_index(instr)
-            elif job.wave_type is WaveType.MATH:
-                yield source, source_data, vert_unit, *_get_time_index(instr)
+                waveform = AnalogWaveform()
+                waveform.y_axis_values = RawSample(np.asarray(source_data, dtype=np.int16))
+                waveform.y_axis_spacing = float(instr.query("WFMOUTPRE:YMULT?"))
+                waveform.y_axis_offset = float(instr.query("WFMOUTPRE:YZERO?"))
+                name = source
+            else:
+                waveform = AnalogWaveform()
+                waveform.y_axis_values = RawSample(np.asarray(source_data, dtype=np.float32))
+                name = source
+
+            waveform.source_name = name
+            waveform.y_axis_units = instr.query("WFMOUTPRE:YUNIT?").strip().strip('"')
+            _apply_horizontal_scale(instr, waveform)
+            yield name, waveform
 
     # Restore the acquisition state
     instr.write(f"ACQUIRE:STATE {acq_state}")

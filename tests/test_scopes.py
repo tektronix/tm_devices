@@ -14,6 +14,10 @@ import pyvisa as visa
 
 from dateutil.tz import tzlocal
 from packaging.version import Version
+from tm_data_types import (  # pyright: ignore[reportMissingTypeStubs]
+    AnalogWaveform,
+    DigitalWaveform,
+)
 
 from conftest import UNIT_TEST_TIMEOUT
 from tm_devices import DeviceManager, register_additional_usbtmc_mapping
@@ -53,38 +57,46 @@ def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:
     # Test download of 4 analog channels
     scope.write("DATA:SOURCE:AVAIL CH1,CH2,CH3,CH4")
     scope.write("DATA:ENC RIBinary")
-    scope.write("CURV #42000" + "\x00\x00" * 1000)
-    waveform = scope.download_waveforms()
-    assert isinstance(waveform, Waveforms)
-    assert len(waveform.data) == 4
-    assert len(waveform.data["CH1"]) == 1000
+    scope.write("CURV #42000" + "\x01\x00" * 1000)
+    waveforms = scope.download_waveforms()
+    assert isinstance(waveforms, Waveforms)
+    assert list(waveforms.waveforms) == ["CH1", "CH2", "CH3", "CH4"]
+    ch1 = waveforms.waveforms["CH1"]
+    assert isinstance(ch1, AnalogWaveform)
+    assert ch1.record_length == 1000
+    assert ch1.source_name == "CH1"
+    assert ch1.y_axis_units == "V"
+    assert ch1.x_axis_units == "s"
+    # Raw value 0x0100 scaled by YMULT=15.625e-6 and YZERO=0
+    assert ch1.normalized_vertical_values[0] == pytest.approx(256 * 15.625e-6)
+    # Time = (index - PT_OFF) * XINCR + XZERO with PT_OFF=500, XINCR=1ns, XZERO=100ps
+    assert ch1.normalized_horizontal_values[0] == pytest.approx(-500e-9 + 100e-12)
+    assert ch1.normalized_horizontal_values[500] == pytest.approx(100e-12)
+    assert "CH1: AnalogWaveform, 1000 samples" in str(waveforms)
 
     # Test download of 1 math channel
     scope.write("DATA:SOURCE:AVAIL MATH1")
     scope.write("DATA:ENC FPBinary")
     scope.write("CURV #44000" + "\x00\x00\x00\x00" * 1000)
-    waveform = scope.download_waveforms()
-    assert isinstance(waveform, Waveforms)
-    assert len(waveform.data) == 1
-    assert len(waveform.data["MATH1"]) == 1000
+    waveforms = scope.download_waveforms()
+    assert list(waveforms.waveforms) == ["MATH1"]
+    math1 = waveforms.waveforms["MATH1"]
+    assert isinstance(math1, AnalogWaveform)
+    assert math1.record_length == 1000
+    assert math1.normalized_vertical_values[0] == pytest.approx(0.0)
 
-    # Test download of 1 digital channel without decomposition
-    scope.write("DATA:SOURCE:AVAIL DCH1_DALL")
-    scope.write("DATA:ENC RIBinary")
-    scope.write("CURV #42000" + "\x00\x00" * 1000)
-    waveform = scope.download_waveforms(decompose_dch=False)
-    assert isinstance(waveform, Waveforms)
-    assert len(waveform.data) == 1
-    assert len(waveform.data["DCH1"]) == 1000
-
-    # Test download of 1 digital channel with decomposition
+    # Test download of 1 digital channel, all bits are stored in a single DigitalWaveform
     scope.write("DATA:SOURCE:AVAIL DCH1_D0,DCH1_D1,DCH1_D2,DCH1_D3,DCH1_D4,DCH1_D5,DCH1_D6,DCH1_D7")
     scope.write("DATA:ENC RIBinary")
-    scope.write("CURV #42000" + "\x00\x00" * 1000)
-    waveform = scope.download_waveforms(decompose_dch=True)
-    assert isinstance(waveform, Waveforms)
-    assert len(waveform.data) == 8
-    assert len(waveform.data["DCH1_D0"]) == 1000
+    # Raw value 0x4001 has D7 (bit 14) and D0 (bit 0) set
+    scope.write("CURV #42000" + "\x40\x01" * 1000)
+    waveforms = scope.download_waveforms()
+    assert list(waveforms.waveforms) == ["DCH1"]
+    dch1 = waveforms.waveforms["DCH1"]
+    assert isinstance(dch1, DigitalWaveform)
+    assert dch1.record_length == 1000
+    assert dch1.y_axis_byte_values[0] == 0x81
+    assert "DCH1: DigitalWaveform, 1000 samples" in str(waveforms)
 
     # Assert no errors after completing testing
     scope.expect_esr(0, ('0,"No events to report - queue empty"',))

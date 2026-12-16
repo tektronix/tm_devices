@@ -23,7 +23,7 @@ Things to be included in the next release go here.
 - Added a simple API that automatically...
     - Identifies available waveforms (analog, digital, or math).
     - Downloads all the waveform data using binary transfer.
-    - Returns all waveform data in a single data object.
+    - Returns all waveform data in a single data object containing `tm_data_types` waveforms.
 
 ### Changed
 

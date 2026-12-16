@@ -144,38 +144,48 @@ is useful for saving the waveform data to a file or for further processing in Py
 - Supports math channels on the scope.
 - Progress bar shows the overall progress of the waveform download.
 
-download_waveforms() returns a Waveforms object containing the downloaded samples and
-metadata. The Waveform object consists of 4 dictionary attributes as shown below. Its
-dictionaries are keyed by waveform source (for example, "CH1", "MATH1", etc.): data
-holds sample values, time_indices holds the corresponding time values, and units and
-time_units describe their units. Each source’s time values align sample-by-sample
-with its data.
+download_waveforms() returns a Waveforms object whose `waveforms` attribute is a
+dictionary of [`tm_data_types`](https://github.com/tektronix/tm_data_types) waveform
+objects keyed by waveform source (for example, "CH1", "MATH1", "DCH1"). Analog and math
+sources are stored as `AnalogWaveform` objects. Each digital channel is stored as a single
+`DigitalWaveform` holding all eight bits per sample in `y_axis_byte_values` (D0 is the
+least significant bit). Each waveform keeps the raw samples along with the vertical and
+horizontal scaling, so scaled values are available from `normalized_vertical_values` and
+the matching time values from `normalized_horizontal_values`.
 
 ```mermaid
 flowchart LR
-    W["Waveforms"] --> D["data"]
-    W --> T["time_indices"]
-    W --> U["units"]
-    W --> TU["time_units"]
+    W["Waveforms.waveforms"] --> C1["CH1: AnalogWaveform"]
+    W --> M1["MATH1: AnalogWaveform"]
+    W --> D1["DCH1: DigitalWaveform"]
 
-    D --> DV["CH1: [1.2, 1.4, 1.1]<br>MATH1: [0.5, 0.4, 0.6]"]
-    T --> TV["CH1: [0.0, 0.1, 0.2]<br>MATH1: [0.0, 0.1, 0.2]"]
-    U --> UV["CH1: V<br>MATH1: V"]
-    TU --> TUV["CH1: s<br>MATH1: s"]
+    C1 --> C1V["normalized_vertical_values<br>normalized_horizontal_values<br>y_axis_units, x_axis_units"]
 ```
 
-A Waveform object can be converted to a pandas DataFrame for easier manipulation and
-analysis. Pandas and matplotlib are not required for the `tm_devices` package.
+Because the waveforms are `tm_data_types` objects, they can be saved directly to a file
+(for example, `.wfm` or `.csv`) using `tm_data_types.write_file()`.
+
+```python
+from tm_data_types import write_file
+
+for source, wfm in waveforms.waveforms.items():
+    write_file(f"{source}.wfm", wfm)
+```
+
+The analog waveforms can also be converted to a pandas DataFrame for easier manipulation
+and analysis. Pandas and matplotlib are not required for the `tm_devices` package.
 
 ```python
 import pandas as pd
 from matplotlib import pyplot as plt
+from tm_data_types import AnalogWaveform
 
-# Convert the Waveforms object to a pandas DataFrame for easier manipulation and analysis
-# All channels share the same time base, so use the first source's time indices
-first_source = next(iter(waveform.data))
-df = pd.DataFrame(waveform.data)
-df.insert(0, "time", waveform.time_indices[first_source])
+# Convert the analog waveforms to a pandas DataFrame for easier manipulation and analysis
+# All channels share the same time base, so use the first source's time values
+analog = {k: v for k, v in waveforms.waveforms.items() if isinstance(v, AnalogWaveform)}
+first_source = next(iter(analog.values()))
+df = pd.DataFrame({k: v.normalized_vertical_values for k, v in analog.items()})
+df.insert(0, "time", first_source.normalized_horizontal_values)
 
 CHANNEL_COLORS = {
     "CH1": "yellow",

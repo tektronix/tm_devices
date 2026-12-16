@@ -55,8 +55,6 @@ from tm_devices.helpers.enums import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from tm_devices.commands import (
         LPD6Commands,
         MSO2Commands,
@@ -757,39 +755,14 @@ class AbstractTekScope(  # pylint: disable=too-many-public-methods
         """
         return scope_wfm.list_sources(self)
 
-    def _download_waveforms(
-        self,
-        *,
-        use_pbar: bool = True,
-        decompose_dch: bool = True,
-    ) -> Waveforms:
-        """Returns a WaveformCollection object containing waveform data available on the instrument.
+    def _download_waveforms(self, *, use_pbar: bool = True) -> Waveforms:
+        """Returns a Waveforms object containing waveform data available on the instrument.
 
         Parameters:
             use_pbar (bool): Optionally display a progress bar. (default: True)
-            decompose_dch (bool): Optionally convert a DCH channel into eight separate
-                1-bit channels. (default: True)
         """
-        # initialize the collection of results
-        time_indices: dict[str, Sequence[float | int]] = {}
-        time_units: dict[str, str] = {}
-        payload: dict[str, Sequence[float | int]] = {}
-        units: dict[str, str] = {}
-
         sources = self._list_sources()
-
-        # iterate through all available sources
-        for ch, ch_data, ch_unit, ch_time_index, ch_time_unit in scope_wfm.get_data(
-            self, sources, use_pbar, decompose_dch
-        ):
-            payload[ch] = ch_data
-            units[ch] = ch_unit
-            time_indices[ch] = ch_time_index
-            time_units[ch] = ch_time_unit
-
-        return Waveforms(
-            data=payload, time_indices=time_indices, time_units=time_units, units=units
-        )
+        return Waveforms(waveforms=dict(scope_wfm.get_data(self, sources, use_pbar)))
 
     def _reboot(self) -> None:
         """Reboot the device."""

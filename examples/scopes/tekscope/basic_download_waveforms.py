@@ -8,6 +8,6 @@ with DeviceManager(verbose=False) as dm:
     scope: MSO4B = dm.add_scope("192.168.0.66")
     scope.device_clear()
 
-    # Perform waveform download and print the waveform data to the console
-    waveform = scope.download_waveforms(decompose_dch=False)
-    print(waveform)
+    # Perform waveform download and print a summary of the waveforms to the console
+    waveforms = scope.download_waveforms()
+    print(waveforms)

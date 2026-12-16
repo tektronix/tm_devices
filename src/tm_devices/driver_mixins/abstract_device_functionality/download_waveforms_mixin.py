@@ -22,22 +22,16 @@ class DownloadWaveformsMixin(ABC):
         return self._list_sources()
 
     @final
-    def download_waveforms(
-        self,
-        *,
-        use_pbar: bool = True,
-        decompose_dch: bool = True,
-    ) -> Waveforms:
+    def download_waveforms(self, *, use_pbar: bool = True) -> Waveforms:
         """Download waveforms from the device.
 
         Args:
             use_pbar: Whether to show a progress bar during the download.
-            decompose_dch: Whether to decompose DCH signals into one bit per channel.
+
+        Returns:
+            A Waveforms object containing a ``tm_data_types`` waveform for each source.
         """
-        return self._download_waveforms(
-            use_pbar=use_pbar,
-            decompose_dch=decompose_dch,
-        )
+        return self._download_waveforms(use_pbar=use_pbar)
 
     @abstractmethod
     def _list_sources(self) -> list[str]:
@@ -48,15 +42,12 @@ class DownloadWaveformsMixin(ABC):
         """
 
     @abstractmethod
-    def _download_waveforms(
-        self,
-        *,
-        use_pbar: bool = True,
-        decompose_dch: bool = True,
-    ) -> Waveforms:
+    def _download_waveforms(self, *, use_pbar: bool = True) -> Waveforms:
         """Download waveforms from the device.
 
         Args:
             use_pbar: Whether to show a progress bar during the download.
-            decompose_dch: Whether to decompose DCH signals into one bit per channel.
+
+        Returns:
+            A Waveforms object containing a ``tm_data_types`` waveform for each source.
         """
