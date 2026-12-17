@@ -41,7 +41,7 @@ repos:
       - id: remove-tabs
       - id: forbid-tabs
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: 5cd68003238a7d47422b94d96a5fa492667cc92c  # frozen: 0.40.0
+    rev: d1da4c0f8c655437c971dd11256394e34b4dbedd  # frozen: 0.40.0
     hooks:
       - id: check-readthedocs
       - id: check-dependabot
@@ -54,7 +54,7 @@ repos:
       - id: actionlint
         additional_dependencies: [pyflakes, shellcheck-py]
   - repo: https://github.com/commitizen-tools/commitizen
-    rev: fb3d172721d67324b2b85cce07abe9caa3cea492  # frozen: v4.20.1
+    rev: 12a0e5b23a0f849f1977df7128985e163de11274  # frozen: v4.20.1
     hooks:
       - id: commitizen
         stages: [commit-msg]
@@ -144,7 +144,7 @@ repos:
         pass_filenames: false
         args: [scripts/generate_schema.py]
   - repo: https://github.com/google/osv-scanner
-    rev: 02f96a40691c2d155fdda799af436e111231e365  # frozen: v2.7.1
+    rev: 5c1b03db0f3b2748c69987dccbe5b360ed0135f7  # frozen: v2.8.0
     hooks:
       - id: osv-scanner
         args: [scan, source, --lockfile=poetry.lock]
