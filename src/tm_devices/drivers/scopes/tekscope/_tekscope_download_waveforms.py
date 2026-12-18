@@ -10,7 +10,7 @@ from tqdm import tqdm
 from tm_devices.driver_mixins.device_control import PIControl
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Iterable
 
     from pyvisa.resources.messagebased import SupportsUpdate
     from tm_data_types import (  # pyright: ignore[reportMissingTypeStubs]
@@ -32,7 +32,7 @@ class WaveType(Enum):
 
 class JobParameters(NamedTuple):
     wave_type: WaveType
-    channel_name: str
+    channel_names: tuple[str, ...]
     encoding: str
     bit_nr: int
     data_type: BINARY_DATATYPES
@@ -81,45 +81,60 @@ def _apply_horizontal_scale(instr: PIControl, waveform: "AnalogWaveform | Digita
 
 
 def _make_jobs(instr: PIControl, sources: list[str]) -> dict[str, JobParameters]:
-    """Scan the instrument for available sources of data construct a list of jobs."""
+    """Scan the instrument for available sources of data construct a list of jobs.
+
+    Each digital channel becomes a single job that downloads every one of its available bit
+    sources (for example ``CH5_D7``) individually, since the instrument only accepts the bit
+    sources it lists as available.
+    """
+    # Digital bits are downloaded with a width of 1 byte, which returns the state in the LSB
     encoding_table: dict[WaveType, tuple[str, int, BINARY_DATATYPES]] = {
         WaveType.MATH: ("FPBinary", 16, "f"),
-        WaveType.DIGITAL: ("RIBinary", 16, "h"),
+        WaveType.DIGITAL: ("RIBinary", 8, "b"),
         WaveType.ANALOG: ("RIBinary", 16, "h"),
-    }
-    channel_table: dict[WaveType, Callable[[str], str]] = {
-        WaveType.MATH: lambda x: x,
-        WaveType.DIGITAL: lambda x: "_".join([x.split("_")[0], "DALL"]),
-        WaveType.ANALOG: lambda x: x,
     }
 
     results: dict[str, JobParameters] = {}
     for source in sources:
-        if source.split("_")[0] not in results:
+        if (name := source.split("_")[0]) in results:
+            # Add the bit source to the existing digital channel job
+            job = results[name]
+            results[name] = job._replace(channel_names=(*job.channel_names, source))
+        else:
             # Determine the type of waveform and set key interface parameters
             wave_type = _classify_waveform(source)
-            channel = channel_table[wave_type](source)
             encoding, bit_nr, datatype = encoding_table[wave_type]
             rec_len = int(instr.query("HORIZONTAL:RECORDLENGTH?").strip())
             unit = ""
 
             # Keep track of each super channel and math source that has been handled
-            results[source.split("_")[0]] = JobParameters(
-                wave_type, channel, encoding, bit_nr, datatype, rec_len, unit
+            results[name] = JobParameters(
+                wave_type, (source,), encoding, bit_nr, datatype, rec_len, unit
             )
 
     return results
 
 
-def _setup_curve_query(instr: PIControl, source: str, parameters: dict[str, JobParameters]) -> None:
-    """Set up the instrument for the curve query operation."""
-    # extract the job parameters
-    _, channel, encoding, bit_nr, _, rec_len, _ = parameters[source]
+def _setup_curve_query(instr: PIControl, channel: str, job: JobParameters) -> None:
+    """Set up the instrument for the curve query operation.
 
-    # Switch to the source and set up the data encoding
+    Raises:
+        AssertionError: Indicates the instrument did not accept the data source.
+    """
+    # Switch to the source and verify the instrument accepted it, otherwise the curve
+    # query would silently return the data of the previously selected source
     instr.write(f"DATA:SOURCE {channel}")
-    instr.write(f"DATA:ENC {encoding}")
-    instr.write(f"WFMOUTPRE:BIT_NR {bit_nr}")
+    selected_source = instr.query("DATA:SOURCE?").strip()
+    if selected_source.upper() != channel.upper():
+        msg = (
+            f"The instrument did not accept the data source {channel!r}, "
+            f"the selected source is {selected_source!r}"
+        )
+        raise AssertionError(msg)
+
+    # Set up the data encoding
+    instr.write(f"DATA:ENC {job.encoding}")
+    instr.write(f"WFMOUTPRE:BIT_NR {job.bit_nr}")
 
     # Set the start and stop point of the record
     rec_len = instr.query("HORIZONTAL:RECORDLENGTH?").strip()
@@ -127,12 +142,38 @@ def _setup_curve_query(instr: PIControl, source: str, parameters: dict[str, JobP
     instr.write(f"DATA:STOP {rec_len}")
 
 
-def _digital_to_byte(source_data: list[int]) -> "np.ndarray":
-    """Pack the even bits of the 16-bit DCH words into one byte per sample (D0 is the LSB)."""
-    raw = np.asarray(source_data, dtype=np.int16).view(np.uint16)
-    packed = np.zeros(raw.shape, dtype=np.uint8)
-    for bit in range(8):
-        packed |= (((raw >> (2 * bit)) & 1) << bit).astype(np.uint8)
+def _digital_bit_number(channel: str) -> int:
+    """Return the bit number of a digital bit source, for example 7 for ``CH5_D7``."""
+    return int(channel.rsplit("_D", maxsplit=1)[1])
+
+
+def _read_curve(
+    instr: PIControl, channel: str, job: JobParameters, monitor: "SupportsUpdate"
+) -> list[int]:
+    """Select the source and read its waveform data from the instrument."""
+    _setup_curve_query(instr, channel, job)
+    return cast(
+        "list[int]",
+        instr.query_binary(
+            query="CURV?",
+            datatype=job.data_type,
+            is_big_endian=True,
+            expect_termination=True,
+            monitoring_interface=monitor,
+        ),
+    )
+
+
+def _read_digital(instr: PIControl, job: JobParameters, monitor: "SupportsUpdate") -> np.ndarray:
+    """Read each available bit of a digital channel and pack them into one byte per sample.
+
+    Each bit source returns its state in the LSB of each sample, which is stored at the bit
+    position of the source (D0 is the LSB). Bits that are not available are zero.
+    """
+    packed = np.zeros(job.record_length, dtype=np.uint8)
+    for channel in job.channel_names:
+        states = np.asarray(_read_curve(instr, channel, job, monitor)) & 1
+        packed |= (states << _digital_bit_number(channel)).astype(np.uint8)
     return packed
 
 
@@ -153,10 +194,10 @@ def list_sources(instr: PIControl) -> list[str]:
 
 def _bytes_per_job(job: JobParameters) -> int:
     """Calculate the number of bytes to be downloaded for a given job."""
-    bytes_per_sample = {"FPBinary": 4, "RIBinary": 2}
+    bytes_per_sample = {"FPBinary": 4, "RIBinary": job.bit_nr // 8}
     payload_length = bytes_per_sample[job.encoding] * job.record_length
     header_length = len(f"{payload_length}") + 3
-    return header_length + payload_length
+    return (header_length + payload_length) * len(job.channel_names)
 
 
 def get_data(
@@ -167,7 +208,12 @@ def get_data(
     """Returns an iterator that yields the source name and waveform from the oscilloscope.
 
     Analog and math sources are yielded as ``AnalogWaveform`` objects. Digital sources are
-    yielded as a single ``DigitalWaveform`` per DCH channel containing all eight bits.
+    yielded as a single ``DigitalWaveform`` per digital channel, with each available bit
+    downloaded individually and stored at its bit position (D0 is the LSB). Bits that are not
+    available are zero.
+
+    Raises:
+        AssertionError: Indicates the instrument did not accept one of the data sources.
     """
     from tm_data_types import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
         AnalogWaveform,
@@ -189,50 +235,35 @@ def get_data(
         0,
     )
 
-    with tqdm(
-        desc="Downloading",
-        unit="B",
-        total=total_bytes,
-        disable=not use_pbar,
-        unit_scale=True,
-    ) as progress_bar:
-        for source, job in jobs.items():
-            _setup_curve_query(instr, source, jobs)
+    try:
+        with tqdm(
+            desc="Downloading",
+            unit="B",
+            total=total_bytes,
+            disable=not use_pbar,
+            unit_scale=True,
+        ) as progress_bar:
+            monitor = cast("SupportsUpdate", cast("object", progress_bar))
+            for name, job in jobs.items():
+                waveform: AnalogWaveform | DigitalWaveform
+                if job.wave_type is WaveType.DIGITAL:
+                    waveform = DigitalWaveform()
+                    waveform.y_axis_byte_values = RawSample(_read_digital(instr, job, monitor))
+                elif job.wave_type is WaveType.ANALOG:
+                    source_data = _read_curve(instr, job.channel_names[0], job, monitor)
+                    waveform = AnalogWaveform()
+                    waveform.y_axis_values = RawSample(np.asarray(source_data, dtype=np.int16))
+                    waveform.y_axis_spacing = float(instr.query("WFMOUTPRE:YMULT?"))
+                    waveform.y_axis_offset = float(instr.query("WFMOUTPRE:YZERO?"))
+                else:
+                    source_data = _read_curve(instr, job.channel_names[0], job, monitor)
+                    waveform = AnalogWaveform()
+                    waveform.y_axis_values = RawSample(np.asarray(source_data, dtype=np.float32))
 
-            # Read the waveform data sent by the instrument
-            source_data: list[float | int] = cast(
-                "list[float | int]",
-                instr.query_binary(
-                    query="CURV?",
-                    datatype=job.data_type,
-                    is_big_endian=True,
-                    expect_termination=True,
-                    monitoring_interface=cast("SupportsUpdate", cast("object", progress_bar)),
-                ),
-            )
-
-            waveform: AnalogWaveform | DigitalWaveform
-            if job.wave_type is WaveType.DIGITAL:
-                waveform = DigitalWaveform()
-                waveform.y_axis_byte_values = RawSample(
-                    _digital_to_byte(cast("list[int]", source_data))
-                )
-                name = source.split("_", maxsplit=1)[0]
-            elif job.wave_type is WaveType.ANALOG:
-                waveform = AnalogWaveform()
-                waveform.y_axis_values = RawSample(np.asarray(source_data, dtype=np.int16))
-                waveform.y_axis_spacing = float(instr.query("WFMOUTPRE:YMULT?"))
-                waveform.y_axis_offset = float(instr.query("WFMOUTPRE:YZERO?"))
-                name = source
-            else:
-                waveform = AnalogWaveform()
-                waveform.y_axis_values = RawSample(np.asarray(source_data, dtype=np.float32))
-                name = source
-
-            waveform.source_name = name
-            waveform.y_axis_units = instr.query("WFMOUTPRE:YUNIT?").strip().strip('"')
-            _apply_horizontal_scale(instr, waveform)
-            yield name, waveform
-
-    # Restore the acquisition state
-    instr.write(f"ACQUIRE:STATE {acq_state}")
+                waveform.source_name = name
+                waveform.y_axis_units = instr.query("WFMOUTPRE:YUNIT?").strip().strip('"')
+                _apply_horizontal_scale(instr, waveform)
+                yield name, waveform
+    finally:
+        # Restore the acquisition state
+        instr.write(f"ACQUIRE:STATE {acq_state}")

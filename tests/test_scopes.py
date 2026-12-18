@@ -7,7 +7,7 @@ import sys
 
 from dataclasses import FrozenInstanceError
 from datetime import datetime
-from typing import cast, TYPE_CHECKING
+from typing import Any, cast, TYPE_CHECKING
 from unittest import mock
 
 import pytest
@@ -46,7 +46,7 @@ class TmDevicesUnitTestOnlyCustomMSO5(MSO5):
         return f"This is a custom method for the {self.model} device. {value=}"
 
 
-def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:
+def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:  # noqa: PLR0915
     """Test the download_waveforms functionality of the TekScope driver.
 
     Args:
@@ -93,18 +93,44 @@ def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:
     assert math1.record_length == 1000
     assert math1.normalized_vertical_values[0] == pytest.approx(0.0)
 
-    # Test download of 1 digital channel, all bits are stored in a single DigitalWaveform
+    # Test download of 1 digital channel, each available bit is downloaded individually and
+    # stored at its bit position in a single DigitalWaveform
     scope.write("DATA:SOURCE:AVAIL DCH1_D0,DCH1_D1,DCH1_D2,DCH1_D3,DCH1_D4,DCH1_D5,DCH1_D6,DCH1_D7")
-    scope.write("DATA:ENC RIBinary")
-    # Raw value 0x4001 has D7 (bit 14) and D0 (bit 0) set
-    scope.write("CURV #42000" + "\x40\x01" * 1000)
+    # Each bit source returns its state in the LSB, upper bits must be ignored
+    scope.write("CURV #41000" + "\x03" * 1000)
     waveforms = scope.download_waveforms()
     assert list(waveforms.waveforms) == ["DCH1"]
     dch1 = waveforms.waveforms["DCH1"]
     assert isinstance(dch1, DigitalWaveform)
     assert dch1.record_length == 1000
-    assert dch1.y_axis_byte_values[0] == 0x81
+    assert dch1.source_name == "DCH1"
+    assert dch1.y_axis_byte_values[0] == 0xFF
     assert "DCH1: DigitalWaveform, 1000 samples" in str(waveforms)
+
+    # Test download of a digital channel with only some bits available, the other bits are 0
+    scope.write("DATA:SOURCE:AVAIL CH4_D0,CH4_D7")
+    waveforms = scope.download_waveforms()
+    assert list(waveforms.waveforms) == ["CH4"]
+    assert waveforms.waveforms["CH4"].y_axis_byte_values[0] == 0x81
+    scope.write("DATA:SOURCE:AVAIL CH4_D7")
+    assert scope.download_waveforms().waveforms["CH4"].y_axis_byte_values[0] == 0x80
+
+    # Test an error is raised if the instrument does not accept the data source, and the
+    # acquisition state is restored
+    original_query = scope.query
+
+    def query_rejecting_source(query: str, *args: Any, **kwargs: Any) -> str:
+        if query == "DATA:SOURCE?":
+            return "CH1"
+        return original_query(query, *args, **kwargs)
+
+    scope.write("ACQUIRE:STATE RUN")
+    with (
+        mock.patch.object(scope, "query", side_effect=query_rejecting_source),
+        pytest.raises(AssertionError, match="did not accept the data source 'CH4_D7'"),
+    ):
+        scope.download_waveforms()
+    assert scope.query("ACQUIRE:STATE?") == "RUN"
 
     # Assert no errors after completing testing
     scope.expect_esr(0, ('0,"No events to report - queue empty"',))
