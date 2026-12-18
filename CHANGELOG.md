@@ -24,6 +24,7 @@ Things to be included in the next release go here.
     - Identifies available waveforms (analog, digital, or math).
     - Downloads all the waveform data using binary transfer.
     - Returns all waveform data in a single data object containing `tm_data_types` waveforms.
+    - Records the device's `*IDN?` response in the read-only `idn_string` attribute.
 
 ### Changed
 

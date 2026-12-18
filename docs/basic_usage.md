@@ -151,7 +151,8 @@ sources are stored as `AnalogWaveform` objects. Each digital channel is stored a
 `DigitalWaveform` holding all eight bits per sample in `y_axis_byte_values` (D0 is the
 least significant bit). Each waveform keeps the raw samples along with the vertical and
 horizontal scaling, so scaled values are available from `normalized_vertical_values` and
-the matching time values from `normalized_horizontal_values`.
+the matching time values from `normalized_horizontal_values`. The read-only `idn_string`
+attribute holds the `*IDN?` response of the device the waveforms were downloaded from.
 
 ```mermaid
 flowchart LR

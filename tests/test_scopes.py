@@ -5,6 +5,7 @@ import pathlib
 import subprocess
 import sys
 
+from dataclasses import FrozenInstanceError
 from datetime import datetime
 from typing import cast, TYPE_CHECKING
 from unittest import mock
@@ -61,6 +62,13 @@ def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:
     waveforms = scope.download_waveforms()
     assert isinstance(waveforms, Waveforms)
     assert list(waveforms.waveforms) == ["CH1", "CH2", "CH3", "CH4"]
+    assert waveforms.idn_string == scope.idn_string
+    assert f"idn_string: {scope.idn_string!r}" in str(waveforms)
+    with pytest.raises(FrozenInstanceError):
+        waveforms.idn_string = "new value"  # pyright: ignore[reportAttributeAccessIssue]
+    assert Waveforms(idn_string="TEKTRONIX,MSO44B,SN,CF:91.1CT FV:1.0\r\n").idn_string == (
+        "TEKTRONIX,MSO44B,SN,CF:91.1CT FV:1.0"
+    )
     ch1 = waveforms.waveforms["CH1"]
     assert isinstance(ch1, AnalogWaveform)
     assert ch1.record_length == 1000

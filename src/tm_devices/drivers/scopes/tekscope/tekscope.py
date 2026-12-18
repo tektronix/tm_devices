@@ -762,7 +762,10 @@ class AbstractTekScope(  # pylint: disable=too-many-public-methods
             use_pbar (bool): Optionally display a progress bar. (default: True)
         """
         sources = self._list_sources()
-        return Waveforms(waveforms=dict(scope_wfm.get_data(self, sources, use_pbar)))
+        return Waveforms(
+            waveforms=dict(scope_wfm.get_data(self, sources, use_pbar)),
+            idn_string=self.idn_string,
+        )
 
     def _reboot(self) -> None:
         """Reboot the device."""

@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     )
 
 
-@dataclass
+@dataclass(frozen=True)
 class Waveforms:
     """Container for waveforms downloaded from a device.
 
@@ -47,11 +47,17 @@ class Waveforms:
 
     Attributes:
         waveforms: The downloaded waveforms, keyed by source name.
+        idn_string: The ``*IDN?`` response of the device the waveforms were downloaded from.
     """
 
     waveforms: "dict[str, AnalogWaveform | DigitalWaveform]" = field(
         default_factory=dict[str, "AnalogWaveform | DigitalWaveform"]
     )
+    idn_string: str = ""
+
+    def __post_init__(self) -> None:
+        """Strip trailing EOL characters from the ``*IDN?`` response."""
+        object.__setattr__(self, "idn_string", self.idn_string.rstrip("\r\n"))
 
     def __str__(self) -> str:
         """Summarize waveforms without printing every sample."""
@@ -70,7 +76,7 @@ class Waveforms:
             suffix = f" ... ({remaining} more)" if remaining else ""
             return f"{shown!r}{suffix}"
 
-        lines = ["Waveforms:"]
+        lines = ["Waveforms:", f"  idn_string: {self.idn_string!r}"]
         for source, waveform in self.waveforms.items():
             lines.append(
                 f"  {source}: {type(waveform).__name__}, {waveform.record_length} samples "
