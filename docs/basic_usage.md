@@ -149,9 +149,11 @@ dictionary of [`tm_data_types`](https://github.com/tektronix/tm_data_types) wave
 objects keyed by waveform source (for example, "CH1", "MATH1", "DCH1"). Analog and math
 sources are stored as `AnalogWaveform` objects. Each digital channel is stored as a single
 `DigitalWaveform` holding all eight bits per sample in `y_axis_byte_values` (D0 is the
-least significant bit). Each waveform keeps the raw samples along with the vertical and
-horizontal scaling, so scaled values are available from `normalized_vertical_values` and
-the matching time values from `normalized_horizontal_values`. The read-only `idn_string`
+least significant bit). Each bit that is enabled on the scope is downloaded individually and
+stored at its bit position; bits that are not enabled are 0. Each waveform keeps the raw
+samples along with the vertical and horizontal scaling, so scaled values are available from
+`normalized_vertical_values` and the matching time values from
+`normalized_horizontal_values`. The read-only `idn_string`
 attribute holds the `*IDN?` response of the device the waveforms were downloaded from.
 
 ```mermaid
@@ -173,45 +175,44 @@ for source, wfm in waveforms.waveforms.items():
     write_file(f"{source}.wfm", wfm)
 ```
 
-The analog waveforms can also be converted to a pandas DataFrame for easier manipulation
-and analysis. Pandas and matplotlib are not required for the `tm_devices` package.
+The analog and digital waveforms can also be combined into a single pandas DataFrame for
+easier manipulation, analysis, and plotting. Each digital channel is split into one column
+per bit (for example, "CH5_D0" through "CH5_D7"). Pandas and matplotlib are not required
+for the `tm_devices` package.
 
 ```python
+import numpy as np
 import pandas as pd
 from matplotlib import pyplot as plt
 from tm_data_types import AnalogWaveform
 
-# Convert the analog waveforms to a pandas DataFrame for easier manipulation and analysis
+DIGITAL_BITS = 8
+
+# Combine the analog and digital waveforms into a single pandas DataFrame
 # All channels share the same time base, so use the first source's time values
-analog = {k: v for k, v in waveforms.waveforms.items() if isinstance(v, AnalogWaveform)}
-first_source = next(iter(analog.values()))
-df = pd.DataFrame({k: v.normalized_vertical_values for k, v in analog.items()})
-df.insert(0, "time", first_source.normalized_horizontal_values)
+time = next(iter(waveforms.waveforms.values())).normalized_horizontal_values
+columns = {"time": time}
+for name, wfm in waveforms.waveforms.items():
+    if isinstance(wfm, AnalogWaveform):
+        columns[name] = wfm.normalized_vertical_values
+    else:
+        # Split the digital channel into one column per bit, D0 is the least significant bit
+        values = np.asarray(wfm.y_axis_byte_values, dtype=np.uint8)
+        for bit in range(DIGITAL_BITS):
+            columns[f"{name}_D{bit}"] = (values >> bit) & 1
+df = pd.DataFrame(columns).set_index("time")
 
-CHANNEL_COLORS = {
-    "CH1": "yellow",
-    "CH2": "cyan",
-    "CH3": "red",
-    "CH4": "green",
-    "CH5": "orange",
-    "CH6": "blue",
-}
-
-
-def get_channel_color(channel: str) -> str | None:
-    """Return the plot color for a channel, or None to use the default color cycle."""
-    if channel.upper().startswith("MATH"):
-        return "orange"
-    return CHANNEL_COLORS.get(channel.upper())
-
-
-# Plot each waveform in its own subplot
-channels = df.columns.drop("time")
-fig, axes = plt.subplots(len(channels), 1, sharex=True, squeeze=False)
-for ax, channel in zip(axes[:, 0], channels):
-    ax.plot(df["time"], df[channel], color=get_channel_color(channel))
-    ax.set_ylabel(channel)
-    ax.autoscale()
+# Plot each channel in its own subplot, stacking the bits of each digital channel
+fig, axes = plt.subplots(len(waveforms.waveforms), 1, sharex=True, squeeze=False)
+for ax, (name, wfm) in zip(axes[:, 0], waveforms.waveforms.items()):
+    if isinstance(wfm, AnalogWaveform):
+        df[name].plot(ax=ax)
+    else:
+        offsets = np.arange(DIGITAL_BITS)
+        bits = [f"{name}_D{bit}" for bit in offsets]
+        (df[bits] * 0.8 + offsets).plot(ax=ax, drawstyle="steps-post", legend=False)
+        ax.set_yticks(offsets + 0.4, [f"D{bit}" for bit in offsets])
+    ax.set_ylabel(name)
 axes[-1, 0].set_xlabel("Time")
 fig.suptitle("Waveforms")
 fig.tight_layout()
