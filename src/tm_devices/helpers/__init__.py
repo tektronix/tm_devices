@@ -8,6 +8,7 @@ from tm_devices.helpers.constants_and_dataclasses import (
     USB_MODEL_ID_LOOKUP,
     USBTMCConfiguration,
     VALID_DEVICE_CONNECTION_TYPES,
+    Waveforms,
 )
 from tm_devices.helpers.enums import (
     ConfigFileType,
@@ -66,6 +67,7 @@ __all__ = [
     "SupportedModels",
     "SupportedRequestTypes",
     "USBTMCConfiguration",
+    "Waveforms",
     "check_for_update",
     "check_network_connection",
     "check_port_connection",

@@ -43,10 +43,164 @@ devices:
           default: 0,"No events to report - queue empty"
           command_error: 113,"Undefined header; Command not found; EXAMPLE_COMMAND"
     properties:
+      acq_state:
+        default: '0'
+        getter:
+          q: ACQUIRE:STATE?
+          r: '{:s}'
+        setter:
+          q: ACQUIRE:STATE {:s}
+      ch1_display_global_state:
+        default: 1
+        getter:
+          q: DISPLAY:GLOBAL:CH1:STATE?
+          r: '{:s}'
+        setter:
+          q: DISPLAY:GLOBAL:CH1:STATE {:s}
+      ch2_display_global_state:
+        default: 1
+        getter:
+          q: DISPLAY:GLOBAL:CH2:STATE?
+          r: '{:s}'
+        setter:
+          q: DISPLAY:GLOBAL:CH2:STATE {:s}
+      ch3_display_global_state:
+        default: 1
+        getter:
+          q: DISPLAY:GLOBAL:CH3:STATE?
+          r: '{:s}'
+        setter:
+          q: DISPLAY:GLOBAL:CH3:STATE {:s}
+      ch4_display_global_state:
+        default: 1
+        getter:
+          q: DISPLAY:GLOBAL:CH4:STATE?
+          r: '{:s}'
+        setter:
+          q: DISPLAY:GLOBAL:CH4:STATE {:s}
+      curv_binary:
+        default: '#40012\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00'
+        getter:
+          q: CURV?
+          r: '{:s}'
+        setter:
+          q: CURV {:s}
+      data_enc:
+        default: RIBinary
+        getter:
+          q: DATA:ENC?
+          r: '{:s}'
+        setter:
+          q: DATA:ENC {:s}
+      data_source:
+        default: CH1
+        getter:
+          q: DATA:SOURCE?
+          r: '{:s}'
+        setter:
+          q: DATA:SOURCE {:s}
+      data_src_avail:
+        default: CH1,MATH1
+        getter:
+          q: DATA:SOURCE:AVAIL?
+          r: '{:s}'
+        setter:
+          q: DATA:SOURCE:AVAIL {:s}
+      data_start:
+        default: 1
+        getter:
+          q: DATA:START?
+          r: '{:s}'
+        setter:
+          q: DATA:START {:s}
+      data_stop:
+        default: 1000
+        getter:
+          q: DATA:STOP?
+          r: '{:s}'
+        setter:
+          q: DATA:STOP {:s}
+      dch1_display_global_state:
+        default: 1
+        getter:
+          q: DISPLAY:GLOBAL:DCH1:STATE?
+          r: '{:s}'
+        setter:
+          q: DISPLAY:GLOBAL:DCH1:STATE {:s}
+      horizontal_recordlength:
+        default: 6
+        getter:
+          q: HORIZONTAL:RECORDLENGTH?
+          r: '{:s}'
+        setter:
+          q: HORIZONTAL:RECORDLENGTH {:s}
+      math1_display_global_state:
+        default: 1
+        getter:
+          q: DISPLAY:GLOBAL:MATH1:STATE?
+          r: '{:s}'
+        setter:
+          q: DISPLAY:GLOBAL:MATH1:STATE {:s}
+      waveform_bit_nr:
+        default: 16
+        getter:
+          q: WFMOUTPRE:BIT_NR?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:BIT_NR {:s}
+      waveform_xincr:
+        default: 1.0E-9
+        getter:
+          q: WFMOUTPRE:XINCR?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:XINCR {:s}
+      waveform_pt_offset:
+        default: 500
+        getter:
+          q: WFMOUTPRE:PT_OFF?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:PT_OFF {:s}
+      waveform_xzero:
+        default: 100E-12
+        getter:
+          q: WFMOUTPRE:XZERO?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:XZERO {:s}
+      waveform_xunit:
+        default: s
+        getter:
+          q: WFMOUTPRE:XUNIT?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:XUNIT {:s}
+      waveform_yunit:
+        default: V
+        getter:
+          q: WFMOUTPRE:YUNIT?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:YUNIT {:s}
+      waveform_yzero:
+        default: 0.0
+        getter:
+          q: WFMOUTPRE:YZERO?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:YZERO {:s}
+      waveform_ymult:
+        default: 15.625E-6
+        getter:
+          q: WFMOUTPRE:YMULT?
+          r: '{:s}'
+        setter:
+          q: WFMOUTPRE:YMULT {:s}
       verbosity:
         default: 0
         getter:
-          q: :VERBose?
+          q: VERBOSE?
           r: '{:s}'
         setter:
-          q: :VERBose {:s}
+          q: VERBOSE {:s}

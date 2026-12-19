@@ -22,6 +22,7 @@ import pyvisa as visa
 from packaging.version import Version
 from pyvisa import constants as visa_constants
 from pyvisa import util, VisaIOError
+from pyvisa.resources.messagebased import SupportsUpdate
 
 from tm_devices.driver_mixins.device_control._abstract_device_visa_write_query_control import (
     _AbstractDeviceVISAWriteQueryControl,  # pyright: ignore[reportPrivateUsage]
@@ -379,7 +380,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
 
         return response
 
-    def query_binary(  # noqa: PLR0913,PLR0917
+    def query_binary(  # noqa: PLR0913, PLR0917 # pylint: disable=too-many-locals
         self,
         query: str,
         verbose: bool = True,
@@ -391,6 +392,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
         expect_termination: bool = True,
         data_points: int = 0,
         chunk_size: int | None = None,
+        monitoring_interface: SupportsUpdate | None = None,
     ) -> T:
         """Send a query to the device and return the binary values.
 
@@ -412,6 +414,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
                  number of bytes based on the datatype. Defaults to 0.
             chunk_size: Size of the chunks to read from the device. Using larger chunks may
                 be faster for large amount of data.
+            monitoring_interface: An optional interface to monitor the progress of the query.
 
         Returns:
             The results of the query.
@@ -438,6 +441,7 @@ class PIControl(_AbstractDeviceVISAWriteQueryControl, _ExtendableMixin, ABC):  #
                 expect_termination=expect_termination,
                 data_points=data_points,
                 chunk_size=chunk_size,
+                monitoring_interface=monitoring_interface,
             )
         except (visa.VisaIOError, socket.error) as error:
             pi_cmd_repr = f" for {query!r} " if verbose else " "

@@ -134,6 +134,96 @@ Perform a curve query and save the results to a csv file.
 --8<-- "examples/scopes/tekscope/basic_curve_query.py"
 ```
 
+## Quickly download waveforms from a scope
+
+Downloads all visible waveform data from the scope into a single data structure. This
+is useful for saving the waveform data to a file or for further processing in Python.
+
+- Uses binary data transfer (faster than ASCII data transfer).
+- Supports analog and digital channels on the scope.
+- Supports math channels on the scope.
+- Progress bar shows the overall progress of the waveform download.
+
+download_waveforms() returns a Waveforms object whose `waveforms` attribute is a
+dictionary of [`tm_data_types`](https://github.com/tektronix/tm_data_types) waveform
+objects keyed by waveform source (for example, "CH1", "MATH1", "DCH1"). Analog and math
+sources are stored as `AnalogWaveform` objects. Each digital channel is stored as a single
+`DigitalWaveform` holding all eight bits per sample in `y_axis_byte_values` (D0 is the
+least significant bit). Each bit that is enabled on the scope is downloaded individually and
+stored at its bit position; bits that are not enabled are 0. Each waveform keeps the raw
+samples along with the vertical and horizontal scaling, so scaled values are available from
+`normalized_vertical_values` and the matching time values from
+`normalized_horizontal_values`. The read-only `idn_string`
+attribute holds the `*IDN?` response of the device the waveforms were downloaded from.
+
+```mermaid
+flowchart LR
+    W["Waveforms.waveforms"] --> C1["CH1: AnalogWaveform"]
+    W --> M1["MATH1: AnalogWaveform"]
+    W --> D1["DCH1: DigitalWaveform"]
+
+    C1 --> C1V["normalized_vertical_values<br>normalized_horizontal_values<br>y_axis_units, x_axis_units"]
+```
+
+Because the waveforms are `tm_data_types` objects, they can be saved directly to a file
+(for example, `.wfm` or `.csv`) using `tm_data_types.write_file()`.
+
+```python
+from tm_data_types import write_file
+
+for source, wfm in waveforms.waveforms.items():
+    write_file(f"{source}.wfm", wfm)
+```
+
+The analog and digital waveforms can also be combined into a single pandas DataFrame for
+easier manipulation, analysis, and plotting. Each digital channel is split into one column
+per bit (for example, "CH5_D0" through "CH5_D7"). Pandas and matplotlib are not required
+for the `tm_devices` package.
+
+```python
+import numpy as np
+import pandas as pd
+from matplotlib import pyplot as plt
+from tm_data_types import AnalogWaveform
+
+DIGITAL_BITS = 8
+
+# Combine the analog and digital waveforms into a single pandas DataFrame
+# All channels share the same time base, so use the first source's time values
+time = next(iter(waveforms.waveforms.values())).normalized_horizontal_values
+columns = {"time": time}
+for name, wfm in waveforms.waveforms.items():
+    if isinstance(wfm, AnalogWaveform):
+        columns[name] = wfm.normalized_vertical_values
+    else:
+        # Split the digital channel into one column per bit, D0 is the least significant bit
+        values = np.asarray(wfm.y_axis_byte_values, dtype=np.uint8)
+        for bit in range(DIGITAL_BITS):
+            columns[f"{name}_D{bit}"] = (values >> bit) & 1
+df = pd.DataFrame(columns).set_index("time")
+
+# Plot each channel in its own subplot, stacking the bits of each digital channel
+fig, axes = plt.subplots(len(waveforms.waveforms), 1, sharex=True, squeeze=False)
+for ax, (name, wfm) in zip(axes[:, 0], waveforms.waveforms.items()):
+    if isinstance(wfm, AnalogWaveform):
+        df[name].plot(ax=ax)
+    else:
+        offsets = np.arange(DIGITAL_BITS)
+        bits = [f"{name}_D{bit}" for bit in offsets]
+        (df[bits] * 0.8 + offsets).plot(ax=ax, drawstyle="steps-post", legend=False)
+        ax.set_yticks(offsets + 0.4, [f"D{bit}" for bit in offsets])
+    ax.set_ylabel(name)
+axes[-1, 0].set_xlabel("Time")
+fig.suptitle("Waveforms")
+fig.tight_layout()
+plt.show()
+```
+
+```python
+# fmt: off
+--8<-- "examples/scopes/tekscope/basic_download_waveforms.py"
+```
+
 ## Saving / recalling a waveform and session
 
 We can save a waveform on our scope to an external file. This is useful for

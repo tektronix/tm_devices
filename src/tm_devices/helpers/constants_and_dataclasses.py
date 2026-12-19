@@ -12,6 +12,7 @@ from typing import (
     Final,
     Literal,
     Optional,
+    TYPE_CHECKING,
 )
 
 from dc_schema import SchemaAnnotation  # pyright: ignore[reportMissingTypeStubs]
@@ -32,6 +33,69 @@ from tm_devices.helpers.standalone_helpers import (
     PYVISA_PY_BACKEND,
     validate_address,
 )
+
+if TYPE_CHECKING:
+    from tm_data_types import (  # pyright: ignore[reportMissingTypeStubs]
+        AnalogWaveform,
+        DigitalWaveform,
+    )
+
+
+@dataclass(frozen=True)
+class Waveforms:
+    """Container for waveforms downloaded from a device.
+
+    Waveforms are stored as [`tm_data_types`](https://github.com/tektronix/tm_data_types)
+    objects keyed by source name, such as ``"CH1"``, ``"MATH1"``, or ``"DCH1"``. Analog and
+    math sources are stored as ``AnalogWaveform`` objects, and digital sources are stored as
+    ``DigitalWaveform`` objects containing all bits of the digital channel.
+
+    Attributes:
+        waveforms: The downloaded waveforms, keyed by source name.
+        idn_string: The ``*IDN?`` response of the device the waveforms were downloaded from.
+    """
+
+    waveforms: "dict[str, AnalogWaveform | DigitalWaveform]" = field(
+        default_factory=dict[str, "AnalogWaveform | DigitalWaveform"]
+    )
+    idn_string: str = ""
+
+    def __post_init__(self) -> None:
+        """Strip trailing EOL characters from the ``*IDN?`` response."""
+        object.__setattr__(self, "idn_string", self.idn_string.rstrip("\r\n"))
+
+    def __str__(self) -> str:
+        """Summarize waveforms without printing every sample."""
+        import numpy as np  # noqa: PLC0415
+
+        from tm_data_types import (  # noqa: PLC0415  # pyright: ignore[reportMissingTypeStubs]
+            DigitalWaveform,
+        )
+
+        preview_size = 5
+
+        def preview(values: Any) -> str:
+            array = np.asarray(values)
+            shown: list[Any] = array[:preview_size].tolist()
+            remaining = len(array) - len(shown)
+            suffix = f" ... ({remaining} more)" if remaining else ""
+            return f"{shown!r}{suffix}"
+
+        lines = ["Waveforms:", f"  idn_string: {self.idn_string!r}"]
+        for source, waveform in self.waveforms.items():
+            lines.append(
+                f"  {source}: {type(waveform).__name__}, {waveform.record_length} samples "
+                f"(unit={waveform.y_axis_units!r}, time_unit={waveform.x_axis_units!r})"
+            )
+            lines.append(f"    time: {preview(waveform.normalized_horizontal_values)}")
+            values = (
+                waveform.y_axis_byte_values
+                if isinstance(waveform, DigitalWaveform)
+                else waveform.normalized_vertical_values
+            )
+            lines.append(f"    data: {preview(values)}")
+
+        return "\n".join(lines)
 
 
 @dataclass
