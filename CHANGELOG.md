@@ -29,6 +29,11 @@ Things to be included in the next release go here.
 ### Changed
 
 - Bump pyvisa dependency version to 1.16 to add progress bar support.
+- Added the `visa_library` configuration option, which selects the VISA backend used when creating VISA connections (for example `"@py"`, `"@ivi"`, or the path to a VISA library file). When both `visa_library` and the deprecated `standalone` option are set, `visa_library` takes precedence. Setting `DeviceManager.visa_library` now updates this option, so saved configurations contain `visa_library` instead of `standalone`.
+
+### Deprecated
+
+- Deprecated the `standalone` configuration option in favor of the new `visa_library` option (`visa_library: "@py"` is equivalent to `standalone: true`). The `standalone` option still works, but now raises a `DeprecationWarning` and will be removed in v4.0.
 
 ---
 
