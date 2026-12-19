@@ -115,6 +115,11 @@ def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:  # 
     scope.write("DATA:SOURCE:AVAIL CH4_D7")
     assert scope.download_waveforms().waveforms["CH4"].y_axis_byte_values[0] == 0x80
 
+    # Test that list_sources excludes the "NONE" source since it has no data available
+    scope.write("DATA:SOURCE:AVAIL NONE,CH1,CH2_D0")
+    assert scope.list_sources() == ["CH1", "CH2_D0"]
+    scope.write("DATA:SOURCE:AVAIL CH4_D7")
+
     # Test an error is raised if the instrument does not accept the data source, and the
     # acquisition state is restored
     original_query = scope.query
