@@ -25,11 +25,11 @@ Things to be included in the next release go here.
     - Downloads all the waveform data using binary transfer.
     - Returns all waveform data in a single data object containing `tm_data_types` waveforms.
     - Records the device's `*IDN?` response in the read-only `idn_string` attribute.
-- Added the `visa_library` configuration option, which selects the VISA backend used when creating VISA connections (for example `"@py"`, `"@ivi"`, or the path to a VISA library file). When both `visa_library` and the deprecated `standalone` option are set, `visa_library` takes precedence. Setting `DeviceManager.visa_library` now updates this option, so saved configurations contain `visa_library` instead of `standalone`.
 
 ### Changed
 
 - Bump pyvisa dependency version to 1.16 to add progress bar support.
+- Added the `visa_library` configuration option, which selects the VISA backend used when creating VISA connections (for example `"@py"`, `"@ivi"`, or the path to a VISA library file). When both `visa_library` and the deprecated `standalone` option are set, `visa_library` takes precedence. Setting `DeviceManager.visa_library` now updates this option, so saved configurations contain `visa_library` instead of `standalone`.
 
 ### Deprecated
 
