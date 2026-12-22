@@ -5,8 +5,9 @@ import pathlib
 import subprocess
 import sys
 
+from dataclasses import FrozenInstanceError
 from datetime import datetime
-from typing import cast, TYPE_CHECKING
+from typing import Any, cast, TYPE_CHECKING
 from unittest import mock
 
 import pytest
@@ -14,10 +15,14 @@ import pyvisa as visa
 
 from dateutil.tz import tzlocal
 from packaging.version import Version
+from tm_data_types import (  # pyright: ignore[reportMissingTypeStubs]
+    AnalogWaveform,
+    DigitalWaveform,
+)
 
 from conftest import UNIT_TEST_TIMEOUT
 from tm_devices import DeviceManager, register_additional_usbtmc_mapping
-from tm_devices.drivers import MSO2, MSO2KB, MSO5, MSO5B, MSO6, MSO70KDX, TekScopePC, TSOVu
+from tm_devices.drivers import MSO2, MSO2KB, MSO4B, MSO5, MSO5B, MSO6, MSO70KDX, TekScopePC, TSOVu
 from tm_devices.drivers.scopes.tekscope.tekscope import (
     AbstractTekScope,
     ExtendedSourceDeviceConstants,
@@ -25,7 +30,7 @@ from tm_devices.drivers.scopes.tekscope.tekscope import (
     TekProbeData,
     TekScopeChannel,
 )
-from tm_devices.helpers.constants_and_dataclasses import TEKTRONIX_USBTMC_VENDOR_ID
+from tm_devices.helpers.constants_and_dataclasses import TEKTRONIX_USBTMC_VENDOR_ID, Waveforms
 from tm_devices.helpers.enums import SignalGeneratorFunctionsIAFG
 
 if TYPE_CHECKING:
@@ -39,6 +44,102 @@ class TmDevicesUnitTestOnlyCustomMSO5(MSO5):
     def custom_mso5_method(self, value: str) -> str:
         """Run a custom method."""
         return f"This is a custom method for the {self.model} device. {value=}"
+
+
+def test_tekscope_download_waveforms(device_manager: DeviceManager) -> None:  # noqa: PLR0915
+    """Test the download_waveforms functionality of the TekScope driver.
+
+    Args:
+        device_manager: The DeviceManager object.
+    """
+    scope: MSO4B = device_manager.add_scope("MSO44B-200201", alias="mso4b", connection_type="USB")
+    scope.write("HORIZONTAL:RECORDLENGTH 1000")
+
+    # Test download of 4 analog channels
+    scope.write("DATA:SOURCE:AVAIL CH1,CH2,CH3,CH4")
+    scope.write("DATA:ENC RIBinary")
+    scope.write("CURV #42000" + "\x01\x00" * 1000)
+    waveforms = scope.download_waveforms()
+    assert isinstance(waveforms, Waveforms)
+    assert list(waveforms.waveforms) == ["CH1", "CH2", "CH3", "CH4"]
+    assert waveforms.idn_string == scope.idn_string
+    assert f"idn_string: {scope.idn_string!r}" in str(waveforms)
+    with pytest.raises(FrozenInstanceError):
+        waveforms.idn_string = "new value"  # pyright: ignore[reportAttributeAccessIssue]
+    assert Waveforms(idn_string="TEKTRONIX,MSO44B,SN,CF:91.1CT FV:1.0\r\n").idn_string == (
+        "TEKTRONIX,MSO44B,SN,CF:91.1CT FV:1.0"
+    )
+    ch1 = waveforms.waveforms["CH1"]
+    assert isinstance(ch1, AnalogWaveform)
+    assert ch1.record_length == 1000
+    assert ch1.source_name == "CH1"
+    assert ch1.y_axis_units == "V"
+    assert ch1.x_axis_units == "s"
+    # Raw value 0x0100 scaled by YMULT=15.625e-6 and YZERO=0
+    assert ch1.normalized_vertical_values[0] == pytest.approx(256 * 15.625e-6)
+    # Time = (index - PT_OFF) * XINCR + XZERO with PT_OFF=500, XINCR=1ns, XZERO=100ps
+    assert ch1.normalized_horizontal_values[0] == pytest.approx(-500e-9 + 100e-12)
+    assert ch1.normalized_horizontal_values[500] == pytest.approx(100e-12)
+    assert "CH1: AnalogWaveform, 1000 samples" in str(waveforms)
+
+    # Test download of 1 math channel
+    scope.write("DATA:SOURCE:AVAIL MATH1")
+    scope.write("DATA:ENC FPBinary")
+    scope.write("CURV #44000" + "\x00\x00\x00\x00" * 1000)
+    waveforms = scope.download_waveforms()
+    assert list(waveforms.waveforms) == ["MATH1"]
+    math1 = waveforms.waveforms["MATH1"]
+    assert isinstance(math1, AnalogWaveform)
+    assert math1.record_length == 1000
+    assert math1.normalized_vertical_values[0] == pytest.approx(0.0)
+
+    # Test download of 1 digital channel, each available bit is downloaded individually and
+    # stored at its bit position in a single DigitalWaveform
+    scope.write("DATA:SOURCE:AVAIL DCH1_D0,DCH1_D1,DCH1_D2,DCH1_D3,DCH1_D4,DCH1_D5,DCH1_D6,DCH1_D7")
+    # Each bit source returns its state in the LSB, upper bits must be ignored
+    scope.write("CURV #41000" + "\x03" * 1000)
+    waveforms = scope.download_waveforms()
+    assert list(waveforms.waveforms) == ["DCH1"]
+    dch1 = waveforms.waveforms["DCH1"]
+    assert isinstance(dch1, DigitalWaveform)
+    assert dch1.record_length == 1000
+    assert dch1.source_name == "DCH1"
+    assert dch1.y_axis_byte_values[0] == 0xFF
+    assert "DCH1: DigitalWaveform, 1000 samples" in str(waveforms)
+
+    # Test download of a digital channel with only some bits available, the other bits are 0
+    scope.write("DATA:SOURCE:AVAIL CH4_D0,CH4_D7")
+    waveforms = scope.download_waveforms()
+    assert list(waveforms.waveforms) == ["CH4"]
+    assert waveforms.waveforms["CH4"].y_axis_byte_values[0] == 0x81
+    scope.write("DATA:SOURCE:AVAIL CH4_D7")
+    assert scope.download_waveforms().waveforms["CH4"].y_axis_byte_values[0] == 0x80
+
+    # Test that list_sources excludes the "NONE" source since it has no data available
+    scope.write("DATA:SOURCE:AVAIL NONE,CH1,CH2_D0")
+    assert scope.list_sources() == ["CH1", "CH2_D0"]
+    scope.write("DATA:SOURCE:AVAIL CH4_D7")
+
+    # Test an error is raised if the instrument does not accept the data source, and the
+    # acquisition state is restored
+    original_query = scope.query
+
+    def query_rejecting_source(query: str, *args: Any, **kwargs: Any) -> str:
+        if query == "DATA:SOURCE?":
+            return "CH1"
+        return original_query(query, *args, **kwargs)
+
+    scope.write("ACQUIRE:STATE RUN")
+    with (
+        mock.patch.object(scope, "query", side_effect=query_rejecting_source),
+        pytest.raises(AssertionError, match="did not accept the data source 'CH4_D7'"),
+    ):
+        scope.download_waveforms()
+    assert scope.query("ACQUIRE:STATE?") == "RUN"
+
+    # Assert no errors after completing testing
+    scope.expect_esr(0, ('0,"No events to report - queue empty"',))
+    assert scope.get_errors() == (0, ('0,"No events to report - queue empty"',))
 
 
 def test_tekscope(device_manager: DeviceManager) -> None:  # noqa: PLR0915

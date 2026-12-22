@@ -17,10 +17,13 @@ from typing import Any, cast, Literal, TYPE_CHECKING
 
 import pyvisa as visa
 
+import tm_devices.drivers.scopes.tekscope._tekscope_download_waveforms as scope_wfm
+
 from tm_devices.driver_mixins.abstract_device_functionality import (
     BaseAFGSourceChannel,
     BusMixin,
     ChannelControlMixin,
+    DownloadWaveformsMixin,
     HistogramMixin,
     LicensedMixin,
     MathMixin,
@@ -44,7 +47,7 @@ from tm_devices.driver_mixins.shared_implementations._tektronix_pi_scope_mixin i
 )
 from tm_devices.drivers.device import family_base_class
 from tm_devices.drivers.scopes.scope import Scope
-from tm_devices.helpers import DeviceConfigEntry, LoadImpedanceAFG, raise_error
+from tm_devices.helpers import DeviceConfigEntry, LoadImpedanceAFG, raise_error, Waveforms
 from tm_devices.helpers import ReadOnlyCachedProperty as cached_property  # noqa: N813
 from tm_devices.helpers.enums import (
     SignalGeneratorFunctionsIAFG,
@@ -89,6 +92,7 @@ class AbstractTekScope(  # pylint: disable=too-many-public-methods
     PIControl,
     Scope,
     BusMixin,
+    DownloadWaveformsMixin,
     HistogramMixin,
     LicensedMixin,
     MathMixin,
@@ -742,6 +746,26 @@ class AbstractTekScope(  # pylint: disable=too-many-public-methods
         if not keep_device_file:
             self.write(f"FILESYSTEM:DELETE {device_filepath_string}", opc=True)
             time.sleep(0.2)  # wait to ensure the file is deleted
+
+    def _list_sources(self) -> list[str]:
+        """Returns a list of available sources.
+
+        Returns:
+            list[str]: A list of available sources.
+        """
+        return scope_wfm.list_sources(self)
+
+    def _download_waveforms(self, *, use_pbar: bool = True) -> Waveforms:
+        """Returns a Waveforms object containing waveform data available on the instrument.
+
+        Parameters:
+            use_pbar (bool): Optionally display a progress bar. (default: True)
+        """
+        sources = self._list_sources()
+        return Waveforms(
+            waveforms=dict(scope_wfm.get_data(self, sources, use_pbar)),
+            idn_string=self.idn_string,
+        )
 
     def _reboot(self) -> None:
         """Reboot the device."""
